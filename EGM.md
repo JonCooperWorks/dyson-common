@@ -9,9 +9,10 @@ break. It has two halves.
 
 ### Rust workspace
 
-The root crate is `dyson-common`, at version `0.1.13` in `Cargo.toml`. The
-workspace members are `telegram`, `inference-protocol`, `secrets`, `sigv4`, and
-`traces`.
+The root crate is `dyson-common`, at version `0.1.17` in `Cargo.toml`. The
+workspace members are `telegram`, `inference-protocol`, `secrets`, `sigv4`,
+`traces`, `services`, `cloudflare`, `native-history`, and
+`identity-forwarder`.
 
 The root crate is a leaf by design: DTOs, serde, and pure helpers. Its
 optional dependencies sit behind three features:
@@ -46,7 +47,8 @@ primitives from `ui/`, bundled by esbuild into `dist/index.js`, plus
 ## Subdirectories & System Boundaries
 
 - src: [./src/EGM.md](./src/EGM.md). The root crate's modules:
-  - typed bearer tokens and contract constants
+  - typed bearer tokens and contract constants (including cyber env var and Swarm-stamped headers)
+  - attached-board MCP contract (`cyber_ledger`)
   - cost, feedback, JSON-RPC, and marketplace DTOs
   - SSRF predicates in `net`
   - state-sync rules
@@ -54,8 +56,12 @@ primitives from `ui/`, bundled by esbuild into `dist/index.js`, plus
   - UI theme helpers
   - the feature-gated OIDC and Glitch scope compiler
   - `oauth`, documented in [./src/oauth/EGM.md](./src/oauth/EGM.md)
+- cloudflare: [./cloudflare/README.md](./cloudflare/README.md). `dyson-cloudflare`: Cloudflare zones, DNS records, zone rules, and Workers AI account URLs.
+- identity-forwarder: [./identity-forwarder/EGM.md](./identity-forwarder/EGM.md). `dyson-identity-forwarder`: loopback workload-identity forwarder for `/llm/` (and opt-in `/mcp/`) Swarm proxy calls.
 - inference-protocol: [./inference-protocol/EGM.md](./inference-protocol/EGM.md). `dyson-inference-protocol`: `/v1/*` route classification, dialect translation, error envelopes, streaming re-encoding, and `ModelRouter<T>`.
+- native-history: [./native-history/EGM.md](./native-history/EGM.md). `dyson-native-history`: read-only, symlink-safe SQLite readers for Strix (`agents.db`) and Mantis (`sessions.db`) histories.
 - secrets: [./secrets/EGM.md](./secrets/EGM.md). `dyson-secrets`: redaction and `scrub`, plus the Kingfisher, payment, and external-scanner detectors.
+- services: [./services/README.md](./services/README.md). `dyson-services`: container service definitions, templates, and Kubernetes lifecycle.
 - sigv4: [./sigv4/README.md](./sigv4/README.md). `dyson-sigv4`: pure AWS Signature Version 4 header signing, query presigning, canonical URI/query encoding, and presign-parameter stripping.
 - telegram: [./telegram/EGM.md](./telegram/EGM.md). `dyson-telegram`: the media attachment policy and the bounded Bot API file download.
 - traces: [./traces/EGM.md](./traces/EGM.md). `dyson-traces`: Session Traces JSONL, SigV4 signing, and the S3-gateway `Bucket`.

@@ -18,6 +18,8 @@
 //! - [`oauth`] — RFC 6749/7591/8414/9728 wire DTOs (+ the flow client under
 //!   `oauth-client`).
 //! - [`cost`] — the `/v1/internal/audit/calls` cost-row wire DTO.
+//! - [`cyber_ledger`] — the attached-board MCP `initialize` / `tools/list`
+//!   schemas and `AttachedRole` contract shared between Swarm and cyber agents.
 //! - [`feedback`] — the conversation feedback rating + entry.
 //! - `glitch_scope` (feature `glitch-scope`) — the one Glitch web-scope
 //!   compiler Glitch and Swarm both run and must agree on.
@@ -34,6 +36,7 @@
 pub mod auth;
 pub mod contracts;
 pub mod cost;
+pub mod cyber_ledger;
 pub mod date;
 pub mod feedback;
 #[cfg(feature = "glitch-scope")]

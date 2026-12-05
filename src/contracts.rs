@@ -42,6 +42,25 @@ pub const SWARM_INTERNAL_STATE_FILE_PATH: &str = "/v1/internal/state/file";
 /// Same-origin escape route exposed on Dyson sandbox subdomains.
 pub const SWARM_SHARE_MINT_PATH: &str = "/_swarm/share-mint";
 
+/// Env var Swarm injects (and Cyber Dyson / launchers require) to enable
+/// cyber mode.
+pub const ENV_CYBER: &str = "SWARM_CYBER";
+
+/// Swarm-stamped header carrying the authenticated operator's user ID to a
+/// cyber VM (stripped from inbound client requests by Swarm).
+pub const SWARM_USER_ID_HEADER: &str = "x-swarm-user-id";
+
+/// Swarm-stamped header carrying `<instance-id>.<apex>` to a cyber VM
+/// (stripped from inbound client requests by Swarm).
+pub const SWARM_INSTANCE_HOST_HEADER: &str = "x-swarm-instance-host";
+
+/// Swarm-stamped headers naming an attached agent's board attachment, role
+/// (`reviewer` or `analyst`), and evidence flag (`1` or `0`) on forwarded
+/// `/internal/ledger/mcp` calls (stripped from inbound client requests).
+pub const SWARM_ATTACHMENT_ID_HEADER: &str = "x-swarm-attachment-id";
+pub const SWARM_ATTACHMENT_ROLE_HEADER: &str = "x-swarm-attachment-role";
+pub const SWARM_ATTACHMENT_EVIDENCE_HEADER: &str = "x-swarm-attachment-evidence";
+
 /// Guest security telemetry: the Falco sensor inside a sandbox VM, the host
 /// collector that reads it, and Swarm's ingest of what they report. The
 /// sensor forwards Falco's own JSON records; these are the names both ends of
@@ -130,6 +149,19 @@ mod tests {
         );
         assert_eq!(SWARM_INTERNAL_STATE_FILE_PATH, "/v1/internal/state/file");
         assert_eq!(SWARM_SHARE_MINT_PATH, "/_swarm/share-mint");
+    }
+
+    #[test]
+    fn cyber_env_and_swarm_stamped_headers_are_stable() {
+        assert_eq!(ENV_CYBER, "SWARM_CYBER");
+        assert_eq!(SWARM_USER_ID_HEADER, "x-swarm-user-id");
+        assert_eq!(SWARM_INSTANCE_HOST_HEADER, "x-swarm-instance-host");
+        assert_eq!(SWARM_ATTACHMENT_ID_HEADER, "x-swarm-attachment-id");
+        assert_eq!(SWARM_ATTACHMENT_ROLE_HEADER, "x-swarm-attachment-role");
+        assert_eq!(
+            SWARM_ATTACHMENT_EVIDENCE_HEADER,
+            "x-swarm-attachment-evidence"
+        );
     }
 
     #[test]

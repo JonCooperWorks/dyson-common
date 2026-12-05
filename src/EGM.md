@@ -17,7 +17,7 @@ dependencies are feature-gated:
 
 ### Modules (`lib.rs`)
 
-- Always compiled: `auth`, `contracts`, `cost`, `date`, `feedback`, `jsonrpc`, `marketplace`, `net`, `oauth`, `security_tester`, `state_sync`, `tokens`, `ui`, `util` [lib.rs]
+- Always compiled: `auth`, `contracts`, `cost`, `cyber_ledger`, `date`, `feedback`, `jsonrpc`, `marketplace`, `net`, `oauth`, `security_tester`, `sse`, `state_sync`, `tokens`, `ui`, `util` [lib.rs]
 - `glitch_scope`: only with `#[cfg(feature = "glitch-scope")]` [lib.rs]
 - `oidc`: only with `#[cfg(feature = "oidc")]` [lib.rs]
 - `oauth`: OAuth / MCP-auth DTOs and the feature-gated client. See [./oauth/EGM.md](./oauth/EGM.md)
@@ -40,8 +40,14 @@ dependencies are feature-gated:
   - `DYSON_CONFIGURE_HEADER` (`X-Swarm-Configure`)
   - `DYSON_CSRF_HEADER` (`X-Dyson-CSRF`)
   - `SWARM_LLM_AUDIT_ID_HEADER`
+  - `ENV_CYBER` (`SWARM_CYBER`)
+  - `SWARM_USER_ID_HEADER` (`x-swarm-user-id`)
+  - `SWARM_INSTANCE_HOST_HEADER` (`x-swarm-instance-host`)
+  - `SWARM_ATTACHMENT_ID_HEADER` (`x-swarm-attachment-id`)
+  - `SWARM_ATTACHMENT_ROLE_HEADER` (`x-swarm-attachment-role`)
+  - `SWARM_ATTACHMENT_EVIDENCE_HEADER` (`x-swarm-attachment-evidence`)
 
-  [contracts.rs:DYSON_CONFIGURE_HEADER]
+  [contracts.rs:DYSON_CONFIGURE_HEADER] [contracts.rs:ENV_CYBER]
 - Admin endpoint constants `DYSON_ADMIN_*_ENDPOINT` [contracts.rs:DYSON_ADMIN_CONFIGURE_ENDPOINT]
 - Swarm paths:
   - `SWARM_INTERNAL_ARTEFACT_INGEST_PATH` (`/v1/internal/ingest/artefact`)
@@ -55,6 +61,14 @@ dependencies are feature-gated:
   - `MAX_ARGUMENTS` (64) and `MAX_ARGUMENT_BYTES` (4096)
   - `SWARM_INGEST_PATH` (`/v1/internal/ingest/security-events`)
   - `PRIORITY_SEVERITY` and `severity(priority)`
+
+### Cyber ledger MCP contract (`cyber_ledger.rs`)
+
+- `AttachedRole::{Reviewer, Analyst}` (`parse`, `as_str`, `stricter`) [cyber_ledger.rs:AttachedRole]
+- `Audience::{Run, Session, Attached { role, evidence }}` [cyber_ledger.rs:Audience]
+- `MCP_VERSION` (`2025-06-18`), `SERVER_NAME` / `MCP_SERVER_NAME` (`glitch-board`), `RUN_REQUEST_INSTRUCTION_MAX` (2,000), `LISTED` (18 tool names) [cyber_ledger.rs:MCP_VERSION]
+- `attached_initialize(protocol_version)`, `attached_tool_schemas(role, evidence)`, `listed(audience)`, `schemas(audience)` [cyber_ledger.rs:attached_initialize] [cyber_ledger.rs:schemas]
+- Re-exports `ENV_CYBER` and the five `SWARM_*_HEADER` constants from `contracts` [cyber_ledger.rs]
 
 ### Shared DTOs
 
