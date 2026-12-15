@@ -48,6 +48,7 @@ pub mod oauth;
 #[cfg(feature = "oidc")]
 pub mod oidc;
 pub mod security_tester;
+pub mod skills;
 pub mod sse;
 pub mod state_sync;
 pub mod tokens;
