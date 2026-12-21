@@ -3,7 +3,7 @@ name = "dyson-cloudflare"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Cloudflare zones, DNS records and zone rules, and Workers AI account URLs, shared by Dyson products."
+description = "Stateless Cloudflare v4 API client (accounts, tokens, zones, DNS, rules, R2, Containers, Workers AI, resource inventory, capability probing, and proxying), shared by Dyson products."
 repository = "https://github.com/JonCooperWorks/dyson-common"
 
 [features]
@@ -14,6 +14,7 @@ ring = ["rustls/ring"]
 aws-lc-rs = ["rustls/aws_lc_rs"]
 
 [dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
 webpki-roots = "1"
@@ -24,5 +25,5 @@ url = "2"
 zeroize = "1"
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time"] }
 axum = "0.8"

@@ -1,56 +1,67 @@
 # dyson-cloudflare
 
-Cloudflare calls shared by Dyson products, taken out of
-`dyson-inference-honeypot`'s `dns.rs` and `cloudflare.rs`. It has no product
-database, key list, scheduler, authorization, environment lookup or policy
+Stateless Cloudflare v4 API client shared by Dyson products. It has no product
+database, key list, scheduler, authorization, environment lookup, or policy
 about where a name should point.
 
-- `Client`: one reqwest client (no redirects, 20s timeout, caller's user
-  agent) for any number of tokens. Every call takes the `Token` it acts with.
-  `with_endpoint` points it at a stand-in; products should honour such an
-  override in debug builds only.
-- Tokens: `Token` (trimmed, at most 256 printable ASCII characters, wiped on
-  drop, `Debug` shows `hint()` only) and `verify` (the account-owned endpoint
+- `Client`: one reqwest client (no redirects, 20s default timeout, caller's
+  user agent) for any number of tokens. Every call takes the `Token` it acts
+  with. `with_endpoint` points it at a stand-in; products should honour such
+  an override in debug builds only.
+- Credentials: `Token` (trimmed, at most 256 printable ASCII characters, wiped
+  on drop, `Debug` shows `hint()` only), `Secret` (wiped on drop, redacted in
+  `Debug`, no `Display`/`Serialize`), and `verify` (the account-owned endpoint
   first when an account id is given, then the user-owned one).
-- Zones: `zones` lists every zone a token reaches (50 per page, 20 pages at
-  most). `zone_for` picks a host's zone by longest suffix.
-- Records: `records` (every type at exactly one name), `ensure_free`
-  (`Error::Taken` when the name has any record), `create_record`,
-  `update_record` and `delete_record` for A, AAAA and CNAME (`NewRecord`).
-- Rules: `ensure_rule` brings the rule with a given `ref` in a phase entry
-  point to what is wanted, or removes it. Other rules in the phase are left as
-  they are, and nothing is written when `same_rule` says the stored one already
-  matches. `hosts_expression` builds `(http.host in {...})` with quotes and
-  backslashes escaped.
-- Zone settings: `managed_headers`, `enable_managed_header`,
-  `bot_fight_mode`.
-- `reconcile::addresses` / `reconcile::cname`: bring one name's records to
-  what is wanted. They touch only records the caller owns: `Owned::Ids` (the
-  ids it recorded, for zones shared with their owners) or `Owned::All` (every
-  record of the reconciled type at the name, which is the honeypot's model). A
-  new address is made before a stale one is deleted, so the name keeps
-  answering. A CNAME is changed in place, never made beside the old one.
-- `ai`: Workers AI account URLs. `Account::parse` accepts every dashboard
-  form (`.../accounts/<id>`, plus `/ai`, `/ai/run` or `/ai/v1`, and
-  `?gateway=`). It also builds the request, catalogue, token-verify and
-  credit-balance URLs and the `cf-aig-metadata` value. These are pure
-  functions that products send with their own clients.
+- `accounts`: `accounts` (paged, bounded), `workers_subdomain` (`None` on 404
+  or Cloudflare's "not yet registered" codes `10007`/`10063`), and
+  `claim_workers_subdomain`.
+- `tokens`: `permission_groups`, `create_account_token` (returning
+  `CreatedToken` whose value is wiped and redacted in `Debug`), and
+  `delete_account_token`.
+- `r2`: `list_r2_buckets`, `create_r2_bucket`, `delete_r2_bucket` (with
+  optional `cf-r2-jurisdiction` header), and `mint_r2_temp_credentials` /
+  `mint_r2_temp_credentials_in` returning zeroized, redacted
+  `TempR2Credentials`.
+- `containers`: `mint_registry_credentials` for `registry.cloudflare.com`
+  (zeroized, redacted `RegistryCredentials`), `container_applications` (paged),
+  and `delete_container_application`.
+- `resources`: `ResourceKind` (22 stable snake_case kinds across Workers,
+  Containers, Workflows, Durable Objects, Pages, D1, R2, KV, Queues,
+  Hyperdrive, Vectorize, AI Gateway, AutoRAG/AI Search, Pipelines, Secrets
+  Store, Turnstile, DNS, Worker Domains/Routes, Tunnels, Images, and Stream),
+  `list_resources` (paged and bounded), and `delete_resource` (404 counts as
+  `Deleted::AlreadyGone`; non-deletable kinds like `durable_object_ns` return
+  `Error::Invalid`).
+- `probe`: `probe_capabilities` runs bounded-parallel cheap read probes and
+  returns the reachable capability keys without failing the whole call on
+  401/403, 429, 5xx, or network errors.
+- `forward`: raw proxy method joining a validated `/...` path-and-query onto
+  the configured endpoint, setting only `Authorization` (stripping any
+  caller-supplied `Authorization`), following no redirects, using the caller's
+  timeout, and returning the unparsed `reqwest::Response`.
+- Zones, DNS records, rules, zone settings, `reconcile`, and `ai`:
+  `zones`/`zone_for`, `records`/`ensure_free`/`create_record`/`update_record`/
+  `delete_record`, `ensure_rule`/`hosts_expression`/`same_rule`,
+  `managed_headers`/`enable_managed_header`/`bot_fight_mode`,
+  `reconcile::addresses`/`reconcile::cname`, and pure Workers AI URL builders
+  in `ai`.
 
 Errors are typed (`Error::{Unreachable, Api, NotFound, Taken, Invalid,
 Malformed}`). `Api` carries Cloudflare's error codes and messages; a 2xx
-whose envelope says `success: false` is still `Api`. Zone, record, account
-and phase ids are checked before they go into a path. Transport errors leave
-the URL out.
+whose envelope says `success: false` is still `Api`. Zone, record, account,
+resource, and phase ids are checked with `path_part` before they go into a
+path. Transport errors leave the URL out.
 
-No reqwest types are public, so products on another reqwest version
-(the honeypot is on 0.12) can use the crate. The client is built with an
-explicit Rustls provider and the bundled webpki roots: `ring` by default, or
+All typed API methods avoid exposing `reqwest` types; only `Client::forward`
+uses `reqwest` types directly (and `reqwest` is re-exported for callers of
+`forward`). The client is built with an explicit Rustls provider and the
+bundled webpki roots: `ring` by default, or
 `default-features = false, features = ["aws-lc-rs"]` for applications that
 use AWS-LC, so an application keeps one provider. No process-wide provider
 is installed.
 
-Run `cargo test -p dyson-cloudflare` and
-`cargo clippy -p dyson-cloudflare --all-targets -- -D warnings` from the
-workspace. The tests use a local stand-in for Cloudflare's API and need
-localhost sockets. `cargo test -p dyson-cloudflare -- --ignored` also makes
+Run `cargo gc test -p dyson-cloudflare` and
+`cargo gc clippy -p dyson-cloudflare --all-targets -- -D warnings` from
+`dyson-common/`. The tests use a local stand-in for Cloudflare's API and need
+localhost sockets. `cargo gc test -p dyson-cloudflare -- --ignored` also makes
 one real TLS call to api.cloudflare.com with a made-up token.

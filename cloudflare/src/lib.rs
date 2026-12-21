@@ -1,5 +1,9 @@
-//! Cloudflare for Dyson products: zones a token reaches, DNS records, zone
-//! rules kept by `ref`, and Workers AI account URLs.
+//! Stateless Cloudflare v4 API client for Dyson products: accounts and
+//! `workers.dev` subdomains, account-owned API tokens, zones, DNS records,
+//! zone rules kept by `ref`, R2 buckets and temporary S3 credentials,
+//! Containers applications and registry credentials, Workers AI account URLs,
+//! cross-product resource inventory and teardown, capability probing, and raw
+//! request forwarding.
 //!
 //! This crate talks to Cloudflare and nothing else. Products own where tokens
 //! are stored, which records they made, who may touch which zone, scheduling
@@ -10,11 +14,24 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+pub mod accounts;
 pub mod ai;
 mod client;
+pub mod containers;
+pub mod probe;
+pub mod r2;
 pub mod reconcile;
+pub mod resources;
+pub mod tokens;
 
+pub use accounts::Account;
 pub use client::{Client, DEFAULT_API};
+pub use containers::{CLOUDFLARE_REGISTRY, ContainerApplication, RegistryCredentials};
+pub use probe::ALL_CAPABILITIES;
+pub use r2::{JURISDICTION_HEADER, R2Bucket, TempR2Credentials, TempR2Request};
+pub use reqwest;
+pub use resources::{Deleted, RemoteResource, ResourceKind};
+pub use tokens::{CreatedToken, PermissionGroup};
 
 /// What went wrong talking to Cloudflare, or with what was asked of it.
 #[derive(Debug, thiserror::Error)]
@@ -66,7 +83,9 @@ impl Token {
         if value.is_empty() {
             return Err(Error::Invalid("the token is required".into()));
         }
-        if value.len() > 256 || !value.chars().all(|c| c.is_ascii_graphic()) {
+        // Access tokens from a sign-in and upload JWTs are far longer than an
+        // API token.
+        if value.len() > 4096 || !value.chars().all(|c| c.is_ascii_graphic()) {
             return Err(Error::Invalid(
                 "that does not look like a Cloudflare API token".into(),
             ));
@@ -87,6 +106,43 @@ impl Token {
 impl std::fmt::Debug for Token {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Token({})", self.hint())
+    }
+}
+
+/// A sensitive credential string (R2 secret access key, session token,
+/// container registry password). Wiped on drop, redacted in `Debug`, and
+/// intentionally without `Display` or `Serialize`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(zeroize::Zeroizing<String>);
+
+impl Secret {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(zeroize::Zeroizing::new(value.into()))
+    }
+
+    /// The underlying secret value.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::ops::Deref for Secret {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl AsRef<str> for Secret {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("[REDACTED]")
     }
 }
 
@@ -204,7 +260,7 @@ pub struct ManagedHeader {
 /// Whether a call changed anything at Cloudflare.
 pub type Changed = bool;
 
-fn valid_label(label: &str) -> bool {
+pub(crate) fn valid_label(label: &str) -> bool {
     !label.is_empty()
         && label.len() <= 63
         && !label.starts_with('-')
@@ -274,7 +330,7 @@ pub fn same_rule(have: &serde_json::Value, wanted: &serde_json::Value) -> bool {
 }
 
 /// A Cloudflare id (zone, record) or phase name safe to put in a path.
-fn path_part<'a>(what: &str, value: &'a str) -> Result<&'a str> {
+pub(crate) fn path_part<'a>(what: &str, value: &'a str) -> Result<&'a str> {
     if !value.is_empty()
         && value.len() <= 64
         && value
@@ -311,7 +367,8 @@ mod tests {
         assert_eq!(format!("{token:?}"), "Token(…9876)");
         assert!(Token::new("").is_err());
         assert!(Token::new("has space").is_err());
-        assert!(Token::new(&"x".repeat(257)).is_err());
+        assert!(Token::new(&"x".repeat(4096)).is_ok(), "an upload JWT fits");
+        assert!(Token::new(&"x".repeat(4097)).is_err());
     }
 
     #[test]

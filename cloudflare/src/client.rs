@@ -32,6 +32,7 @@ fn crypto_provider() -> rustls::crypto::CryptoProvider {
         rustls::crypto::aws_lc_rs::default_provider()
     }
     #[cfg(all(feature = "ring", not(feature = "aws-lc-rs")))]
+    #[allow(deprecated)]
     {
         rustls::crypto::ring::default_provider()
     }
@@ -76,20 +77,24 @@ impl Client {
         &self.api
     }
 
-    /// One call. `NotFound` for a 404; `Api` for any other refusal,
-    /// including a 2xx whose envelope says `success: false`.
-    async fn call(
+    /// One call with optional extra headers. `NotFound` for a 404; `Api` for
+    /// any other refusal, including a 2xx whose envelope says `success: false`.
+    pub(crate) async fn call_with_headers(
         &self,
         token: &Token,
         method: Method,
         path: &str,
         query: &[(&str, String)],
+        headers: &[(&str, &str)],
         body: Option<&Value>,
     ) -> Result<Value> {
         let mut request = self
             .http
             .request(method, format!("{}{path}", self.api))
             .bearer_auth(token.expose());
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
         if !query.is_empty() {
             request = request.query(query);
         }
@@ -119,8 +124,51 @@ impl Client {
         })
     }
 
-    async fn get(&self, token: &Token, path: &str, query: &[(&str, String)]) -> Result<Value> {
+    pub(crate) async fn call(
+        &self,
+        token: &Token,
+        method: Method,
+        path: &str,
+        query: &[(&str, String)],
+        body: Option<&Value>,
+    ) -> Result<Value> {
+        self.call_with_headers(token, method, path, query, &[], body)
+            .await
+    }
+
+    pub(crate) async fn get(
+        &self,
+        token: &Token,
+        path: &str,
+        query: &[(&str, String)],
+    ) -> Result<Value> {
         self.call(token, Method::GET, path, query, None).await
+    }
+
+    /// Proxy one request to Cloudflare under the configured endpoint. Sets
+    /// only `Authorization` itself (stripping any caller-supplied
+    /// `Authorization`), follows no redirects, uses the caller's `timeout`,
+    /// and returns the raw response without parsing it.
+    pub async fn forward(
+        &self,
+        token: &Token,
+        method: Method,
+        path_and_query: &str,
+        mut headers: reqwest::header::HeaderMap,
+        body: reqwest::Body,
+        timeout: Duration,
+    ) -> Result<reqwest::Response> {
+        let url = join_forward_url(&self.api, path_and_query)?;
+        headers.remove(reqwest::header::AUTHORIZATION);
+        self.http
+            .request(method, url)
+            .headers(headers)
+            .bearer_auth(token.expose())
+            .body(body)
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(|error| Error::Unreachable(without_url(&error)))
     }
 
     // ------------------------------------------------------------- tokens
@@ -479,4 +527,117 @@ fn without_url(error: &reqwest::Error) -> String {
     } else {
         format!("{kind}: {detail}")
     }
+}
+
+/// Whether another page follows `page`, using Cloudflare's `result_info`
+/// (`total_pages` when present, otherwise `total_count` and `per_page`).
+pub(crate) fn has_more_pages(
+    page: u32,
+    per_page: u32,
+    rows_len: usize,
+    result_info: &Value,
+) -> bool {
+    if rows_len == 0 {
+        return false;
+    }
+    if let Some(total_pages) = result_info["total_pages"].as_u64() {
+        return u64::from(page) < total_pages;
+    }
+    if let Some(total_count) = result_info["total_count"].as_u64() {
+        let effective = result_info["per_page"]
+            .as_u64()
+            .filter(|&n| n > 0)
+            .unwrap_or(u64::from(per_page));
+        return u64::from(page).saturating_mul(effective) < total_count;
+    }
+    false
+}
+
+/// Validate a caller-supplied path-and-query and join it onto `api`, refusing
+/// anything that could escape the configured endpoint or carry a fragment.
+fn join_forward_url(api: &str, path_and_query: &str) -> Result<String> {
+    if !path_and_query.starts_with('/') {
+        return Err(Error::Invalid("forward path must start with '/'".into()));
+    }
+    if path_and_query.starts_with("//") {
+        return Err(Error::Invalid(
+            "forward path must not start with '//'".into(),
+        ));
+    }
+    if path_and_query.contains('\\') {
+        return Err(Error::Invalid(
+            "forward path must not contain backslashes".into(),
+        ));
+    }
+    if path_and_query.contains('#') {
+        return Err(Error::Invalid(
+            "forward path must not contain a fragment".into(),
+        ));
+    }
+    if path_and_query.bytes().any(|b| b <= 0x20 || b == 0x7f) {
+        return Err(Error::Invalid(
+            "forward path must not contain whitespace or control characters".into(),
+        ));
+    }
+    let path = path_and_query
+        .split_once('?')
+        .map_or(path_and_query, |(p, _)| p);
+    if path.contains("://") {
+        return Err(Error::Invalid(
+            "forward path must not contain a scheme".into(),
+        ));
+    }
+    // Check both raw and percent-encoded `..` segments before URL normalization.
+    for segment in path.split('/') {
+        if is_dot_dot_segment(segment) {
+            return Err(Error::Invalid(
+                "forward path must not contain '..' segments".into(),
+            ));
+        }
+    }
+    let joined = format!("{api}{path_and_query}");
+    let base = url::Url::parse(api)
+        .map_err(|_| Error::Invalid("configured API endpoint is not a valid URL".into()))?;
+    let target = url::Url::parse(&joined)
+        .map_err(|_| Error::Invalid("forward path is not a valid URL path".into()))?;
+    let base_prefix = format!("{}/", base.path().trim_end_matches('/'));
+    let stays_under_base = target.path() == base.path() || target.path().starts_with(&base_prefix);
+    if target.scheme() != base.scheme()
+        || target.host_str() != base.host_str()
+        || target.port_or_known_default() != base.port_or_known_default()
+        || target.username() != base.username()
+        || target.password() != base.password()
+        || target.fragment().is_some()
+        || !stays_under_base
+    {
+        return Err(Error::Invalid(
+            "forward path must stay within the configured endpoint".into(),
+        ));
+    }
+    Ok(joined)
+}
+
+fn is_dot_dot_segment(segment: &str) -> bool {
+    let bytes = segment.as_bytes();
+    let mut dots = 0u8;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'.' {
+            dots += 1;
+            i += 1;
+        } else if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && bytes[i + 1] == b'2'
+            && matches!(bytes[i + 2], b'e' | b'E')
+        {
+            dots += 1;
+            i += 3;
+        } else {
+            return false;
+        }
+        if dots > 2 {
+            return false;
+        }
+    }
+    dots == 2
 }

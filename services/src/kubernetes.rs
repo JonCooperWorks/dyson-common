@@ -233,6 +233,7 @@ impl Cluster {
     /// An unauthenticated Kubernetes API, for local test fixtures.
     pub fn at(url: &str, namespace: &str, manager: &str) -> anyhow::Result<Self> {
         #[cfg(feature = "ring")]
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         #[cfg(all(feature = "aws-lc-rs", not(feature = "ring")))]
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();

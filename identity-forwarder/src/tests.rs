@@ -190,7 +190,10 @@ async fn allowing_mcp_preserves_upstream_base_prefix() {
     let paths: Vec<_> = seen.lock().unwrap().iter().map(|s| s.0.clone()).collect();
     assert_eq!(
         paths,
-        ["/swarm/llm/openrouter/v1/models", "/swarm/mcp/inst-1/github"]
+        [
+            "/swarm/llm/openrouter/v1/models",
+            "/swarm/mcp/inst-1/github"
+        ]
     );
     let _ = std::fs::remove_dir_all(dir);
 }
