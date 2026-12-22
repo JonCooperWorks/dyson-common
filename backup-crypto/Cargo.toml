@@ -1,0 +1,17 @@
+[package]
+name = "dyson-backup-crypto"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Python bindings to dyson-crypto's streaming encryption, for Barman's upload and download path."
+repository = "https://github.com/JonCooperWorks/dyson-common"
+
+[lib]
+name = "dyson_backup_crypto"
+# rlib so `cargo test` can link the tests without a Python extension loader.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+dyson-crypto = { path = "../crypto" }
+# One binary for every CPython from 3.13: the version in the sidecar image.
+pyo3 = { version = "0.30", features = ["abi3-py313"] }
