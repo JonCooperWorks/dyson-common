@@ -9,8 +9,8 @@ break. It has two halves.
 
 ### Rust workspace
 
-The root crate is `dyson-common`, at version `0.1.17` in `Cargo.toml`. The
-workspace members are `telegram`, `inference-protocol`, `secrets`, `sigv4`,
+The root crate is `dyson-common`, at version `0.1.20` in `Cargo.toml`. The
+workspace members are `telegram`, `inference-protocol`, `secrets`, `crypto`, `sigv4`,
 `traces`, `services`, `cloudflare`, `native-history`, and
 `identity-forwarder`.
 
@@ -57,6 +57,7 @@ primitives from `ui/`, bundled by esbuild into `dist/index.js`, plus
   - the feature-gated OIDC and Glitch scope compiler
   - `oauth`, documented in [./src/oauth/EGM.md](./src/oauth/EGM.md)
 - cloudflare: [./cloudflare/README.md](./cloudflare/README.md). `dyson-cloudflare`: Cloudflare zones, DNS records, zone rules, and Workers AI account URLs.
+- crypto: [./crypto/README.md](./crypto/README.md). `dyson-crypto`: age encryption at rest to X25519 or ML-KEM-768 + X25519 recipients; the only crate that may depend on `age`.
 - identity-forwarder: [./identity-forwarder/EGM.md](./identity-forwarder/EGM.md). `dyson-identity-forwarder`: loopback workload-identity forwarder for `/llm/` (and opt-in `/mcp/`) Swarm proxy calls.
 - inference-protocol: [./inference-protocol/EGM.md](./inference-protocol/EGM.md). `dyson-inference-protocol`: `/v1/*` route classification, dialect translation, error envelopes, streaming re-encoding, and `ModelRouter<T>`.
 - native-history: [./native-history/EGM.md](./native-history/EGM.md). `dyson-native-history`: read-only, symlink-safe SQLite readers for Strix (`agents.db`) and Mantis (`sessions.db`) histories.

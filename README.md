@@ -89,6 +89,12 @@ profiles).
 Third-party data: Betterleaks' generic rules (MIT, `secrets/rules/`) and the
 BIN List Data (CC BY 4.0, `secrets/data/README.md`).
 
+### Encryption at rest (`dyson-crypto`)
+
+The one place either product uses `age` (`crypto/`): identities, recipients,
+streaming and one-shot encryption to classical X25519 or hybrid
+ML-KEM-768 + X25519 recipients. See [crypto/README.md](crypto/README.md).
+
 ### SigV4 (`dyson-sigv4`)
 
 Pure AWS Signature Version 4 signing and presigning (`sigv4/`): header signing
