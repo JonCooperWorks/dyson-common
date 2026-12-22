@@ -3,14 +3,13 @@ name = "dyson-crypto"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Encryption at rest for dyson and dyson-swarm: age files to a classical or hybrid post-quantum recipient."
+description = "Encryption at rest for dyson and dyson-swarm: age files to a hybrid post-quantum recipient."
 repository = "https://github.com/JonCooperWorks/dyson-common"
 
 [dependencies]
-# The only place either product names `age`. `legacy` keeps the X25519
-# recipient: files already stored under it must stay readable, and callers
-# still write it until they switch.
-age = { version = "0.13", default-features = false, features = ["armor", "legacy"] }
+# The only place either product names `age`. Its `legacy` feature (X25519
+# recipients) stays off: both products store hybrid files only.
+age = { version = "0.13", default-features = false, features = ["armor"] }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 zeroize = "1"

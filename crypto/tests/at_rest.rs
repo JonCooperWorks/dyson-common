@@ -8,7 +8,7 @@ use dyson_crypto::{
 const HYBRID: RecipientKind = RecipientKind::MlKem768X25519;
 
 #[test]
-fn round_trips_in_both_kinds_and_formats() {
+fn round_trips_in_both_formats() {
     for kind in RecipientKind::ALL {
         let id = Identity::generate(kind);
         let to = id.recipient();
@@ -20,20 +20,25 @@ fn round_trips_in_both_kinds_and_formats() {
     }
 }
 
-/// Rows and key files written before the upgrade must stay readable.
+/// A classical key or recipient is an error, never a silent downgrade.
 #[test]
-fn opens_files_written_by_age_0_10() {
-    let id = Identity::from_file_text(include_str!("fixtures/v010.key")).unwrap();
-    assert_eq!(id.kind(), RecipientKind::X25519);
-    let plain = b"sealed by age 0.10.1";
-    assert_eq!(
-        *open(&id, include_bytes!("fixtures/v010.bin.age")).unwrap(),
-        plain
-    );
-    assert_eq!(
-        *open_armored(&id, include_bytes!("fixtures/v010.armor.age")).unwrap(),
-        plain
-    );
+fn classical_keys_and_files_are_refused() {
+    assert!(matches!(
+        Identity::from_file_text(include_str!("fixtures/v010.key")),
+        Err(CryptoError::InvalidIdentity)
+    ));
+    assert!(matches!(
+        "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p".parse::<Recipient>(),
+        Err(CryptoError::InvalidRecipient)
+    ));
+    assert!(matches!(
+        open(
+            &Identity::generate(HYBRID),
+            include_bytes!("fixtures/v010.bin.age")
+        ),
+        Err(CryptoError::Decrypt)
+    ));
+    assert_eq!(RecipientKind::parse("x25519"), None);
 }
 
 /// The hybrid kind is age's own format, not a private one.
@@ -48,31 +53,17 @@ fn opens_a_hybrid_file_written_by_go_age() {
 }
 
 #[test]
-fn an_identity_opens_only_its_own_kind_and_key() {
-    for kind in RecipientKind::ALL {
-        let sealed = seal(&Identity::generate(kind).recipient(), b"x").unwrap();
-        for other in RecipientKind::ALL {
-            assert!(matches!(
-                open(&Identity::generate(other), &sealed),
-                Err(CryptoError::Decrypt)
-            ));
-        }
-    }
-}
-
-#[test]
-fn a_store_with_both_keys_opens_either_kind() {
-    let [old, new] = RecipientKind::ALL.map(Identity::generate);
-    for id in [&old, &new] {
-        let sealed = seal(&id.recipient(), b"either").unwrap();
-        let mut out = Vec::new();
-        DecryptReader::new(&[&new, &old], &sealed[..])
-            .unwrap()
-            .read_to_end(&mut out)
-            .unwrap();
-        assert_eq!(out, b"either");
-    }
-    assert!(DecryptReader::new(&[], &seal(&old.recipient(), b"x").unwrap()[..]).is_err());
+fn a_file_opens_with_its_own_key_only() {
+    let [mine, other] = [HYBRID; 2].map(Identity::generate);
+    let sealed = seal(&mine.recipient(), b"x").unwrap();
+    assert!(matches!(open(&other, &sealed), Err(CryptoError::Decrypt)));
+    let mut out = Vec::new();
+    DecryptReader::new(&[&other, &mine], &sealed[..])
+        .unwrap()
+        .read_to_end(&mut out)
+        .unwrap();
+    assert_eq!(out, b"x");
+    assert!(DecryptReader::new(&[], &sealed[..]).is_err());
 }
 
 #[test]
@@ -105,14 +96,9 @@ fn keys_survive_their_text_form_and_debug_hides_the_secret() {
 
 #[test]
 fn kind_names_are_stable() {
-    for (kind, name) in [
-        (RecipientKind::X25519, "x25519"),
-        (HYBRID, "mlkem768x25519"),
-    ] {
-        assert_eq!(kind.as_str(), name);
-        assert_eq!(RecipientKind::parse(name), Some(kind));
-        assert_eq!(serde_json::to_value(kind).unwrap(), name);
-    }
+    assert_eq!(HYBRID.as_str(), "mlkem768x25519");
+    assert_eq!(RecipientKind::parse("mlkem768x25519"), Some(HYBRID));
+    assert_eq!(serde_json::to_value(HYBRID).unwrap(), "mlkem768x25519");
     assert_eq!(RecipientKind::parse("rot13"), None);
 }
 
@@ -120,7 +106,6 @@ fn kind_names_are_stable() {
 #[test]
 fn lengths_match_real_files_at_every_chunk_boundary() {
     const CHUNK: usize = 64 * 1024;
-    assert_eq!(RecipientKind::X25519.min_header_len(), 168);
     for kind in RecipientKind::ALL {
         let id = Identity::generate(kind);
         let mut smallest = u64::MAX;

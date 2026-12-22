@@ -27,8 +27,6 @@ impl RecipientKind {
     #[must_use]
     pub const fn min_header_len(self) -> u64 {
         let stanza = match self {
-            // `-> X25519 ` + share line, body line.
-            Self::X25519 => 10 + B64_32_LINE_LEN + B64_32_LINE_LEN,
             // `-> mlkem768x25519 ` + 1120-byte encapsulated key in unpadded
             // base64 + newline, body line.
             Self::MlKem768X25519 => 18 + 1494 + 1 + B64_32_LINE_LEN,

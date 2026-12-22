@@ -1,17 +1,12 @@
 //! Encryption at rest shared by `dyson` and `dyson-swarm`.
 //!
 //! Files are standard age v1, so anything written here can also be opened
-//! with the stock `age` CLI (1.3 or later for the hybrid kind). This crate
+//! with the stock `age` CLI (1.3 or later). This crate
 //! owns the ciphers and their wire format only: which kind a caller writes,
 //! which it still accepts and where keys live are the caller's policy.
 //!
-//! An [`Identity`] opens files of its own [`RecipientKind`] and no other, so
-//! a caller that asks for the hybrid key never falls back to the classical
-//! one.
-
-// age 0.13 deprecates its X25519 types in favour of the hybrid ones. They stay
-// here on purpose: see `RecipientKind::X25519`.
-#![allow(deprecated)]
+//! There is one kind today. Classical X25519 keys and files are refused: the
+//! last release that reads them is v0.1.20.
 
 mod length;
 
@@ -28,26 +23,23 @@ pub use length::{
 };
 
 /// Key agreement protecting a file's key. The payload cipher is
-/// ChaCha20-Poly1305 for both.
+/// ChaCha20-Poly1305.
+///
+/// Callers store and send the name, so a successor can be added beside it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum RecipientKind {
-    /// Classical X25519. A quantum computer that learns the recipient can
-    /// open recorded files.
-    #[serde(rename = "x25519")]
-    X25519,
     /// ML-KEM-768 with X25519 (X-Wing): private while either holds.
     #[serde(rename = "mlkem768x25519")]
     MlKem768X25519,
 }
 
 impl RecipientKind {
-    pub const ALL: [Self; 2] = [Self::X25519, Self::MlKem768X25519];
+    pub const ALL: [Self; 1] = [Self::MlKem768X25519];
 
     /// Stable name, stored and sent on the wire.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::X25519 => "x25519",
             Self::MlKem768X25519 => "mlkem768x25519",
         }
     }
@@ -59,7 +51,9 @@ impl RecipientKind {
 
     #[must_use]
     pub const fn is_post_quantum(self) -> bool {
-        matches!(self, Self::MlKem768X25519)
+        match self {
+            Self::MlKem768X25519 => true,
+        }
     }
 }
 
@@ -83,15 +77,9 @@ pub enum CryptoError {
     Decrypt,
 }
 
-#[derive(Clone)]
-enum IdentityInner {
-    X25519(age::x25519::Identity),
-    MlKem768X25519(Box<age::pq::Identity>),
-}
-
 /// A secret key. `Debug` shows only its kind.
 #[derive(Clone)]
-pub struct Identity(IdentityInner);
+pub struct Identity(Box<age::pq::Identity>);
 
 impl fmt::Debug for Identity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -104,12 +92,9 @@ impl fmt::Debug for Identity {
 impl Identity {
     #[must_use]
     pub fn generate(kind: RecipientKind) -> Self {
-        Self(match kind {
-            RecipientKind::X25519 => IdentityInner::X25519(age::x25519::Identity::generate()),
-            RecipientKind::MlKem768X25519 => {
-                IdentityInner::MlKem768X25519(Box::new(age::pq::Identity::generate()))
-            }
-        })
+        match kind {
+            RecipientKind::MlKem768X25519 => Self(Box::new(age::pq::Identity::generate())),
+        }
     }
 
     /// Read an age identity file: the first line that is neither blank nor a
@@ -124,37 +109,18 @@ impl Identity {
 
     #[must_use]
     pub fn kind(&self) -> RecipientKind {
-        match self.0 {
-            IdentityInner::X25519(_) => RecipientKind::X25519,
-            IdentityInner::MlKem768X25519(_) => RecipientKind::MlKem768X25519,
-        }
+        RecipientKind::MlKem768X25519
     }
 
     #[must_use]
     pub fn recipient(&self) -> Recipient {
-        Recipient(match &self.0 {
-            IdentityInner::X25519(id) => RecipientInner::X25519(id.to_public()),
-            IdentityInner::MlKem768X25519(id) => {
-                RecipientInner::MlKem768X25519(Box::new(id.to_public()))
-            }
-        })
+        Recipient(Box::new(self.0.to_public()))
     }
 
-    /// The `AGE-SECRET-KEY-…` text. Seal it before storing it anywhere.
+    /// The `AGE-SECRET-KEY-PQ-…` text. Seal it before storing it anywhere.
     #[must_use]
     pub fn to_secret_text(&self) -> Zeroizing<String> {
-        let secret = match &self.0 {
-            IdentityInner::X25519(id) => id.to_string(),
-            IdentityInner::MlKem768X25519(id) => id.to_string(),
-        };
-        Zeroizing::new(secret.expose_secret().to_owned())
-    }
-
-    fn as_age(&self) -> &dyn age::Identity {
-        match &self.0 {
-            IdentityInner::X25519(id) => id,
-            IdentityInner::MlKem768X25519(id) => id.as_ref(),
-        }
+        Zeroizing::new(self.0.to_string().expose_secret().to_owned())
     }
 }
 
@@ -162,40 +128,21 @@ impl FromStr for Identity {
     type Err = CryptoError;
 
     fn from_str(text: &str) -> Result<Self, CryptoError> {
-        let text = text.trim();
-        if let Ok(id) = text.parse::<age::pq::Identity>() {
-            return Ok(Self(IdentityInner::MlKem768X25519(Box::new(id))));
-        }
-        text.parse::<age::x25519::Identity>()
-            .map(|id| Self(IdentityInner::X25519(id)))
+        text.trim()
+            .parse()
+            .map(|id| Self(Box::new(id)))
             .map_err(|_| CryptoError::InvalidIdentity)
     }
 }
 
+/// A public key: `age1pq1…`.
 #[derive(Clone)]
-enum RecipientInner {
-    X25519(age::x25519::Recipient),
-    MlKem768X25519(Box<age::pq::Recipient>),
-}
-
-/// A public key: `age1…`, or `age1pq1…` for the hybrid kind.
-#[derive(Clone)]
-pub struct Recipient(RecipientInner);
+pub struct Recipient(Box<age::pq::Recipient>);
 
 impl Recipient {
     #[must_use]
     pub fn kind(&self) -> RecipientKind {
-        match self.0 {
-            RecipientInner::X25519(_) => RecipientKind::X25519,
-            RecipientInner::MlKem768X25519(_) => RecipientKind::MlKem768X25519,
-        }
-    }
-
-    fn as_age(&self) -> &dyn age::Recipient {
-        match &self.0 {
-            RecipientInner::X25519(r) => r,
-            RecipientInner::MlKem768X25519(r) => r.as_ref(),
-        }
+        RecipientKind::MlKem768X25519
     }
 }
 
@@ -203,22 +150,16 @@ impl FromStr for Recipient {
     type Err = CryptoError;
 
     fn from_str(text: &str) -> Result<Self, CryptoError> {
-        let text = text.trim();
-        if let Ok(r) = text.parse::<age::pq::Recipient>() {
-            return Ok(Self(RecipientInner::MlKem768X25519(Box::new(r))));
-        }
-        text.parse::<age::x25519::Recipient>()
-            .map(|r| Self(RecipientInner::X25519(r)))
+        text.trim()
+            .parse()
+            .map(|r| Self(Box::new(r)))
             .map_err(|_| CryptoError::InvalidRecipient)
     }
 }
 
 impl fmt::Display for Recipient {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.0 {
-            RecipientInner::X25519(r) => r.fmt(f),
-            RecipientInner::MlKem768X25519(r) => r.fmt(f),
-        }
+        self.0.fmt(f)
     }
 }
 
@@ -234,10 +175,12 @@ pub struct EncryptWriter<W: Write>(age::stream::StreamWriter<W>);
 
 impl<W: Write> EncryptWriter<W> {
     pub fn new(recipient: &Recipient, output: W) -> io::Result<Self> {
-        age::Encryptor::with_recipients(std::iter::once(recipient.as_age()))
-            .map_err(io::Error::other)?
-            .wrap_output(output)
-            .map(Self)
+        age::Encryptor::with_recipients(
+            std::iter::once(recipient.0.as_ref() as &dyn age::Recipient),
+        )
+        .map_err(io::Error::other)?
+        .wrap_output(output)
+        .map(Self)
     }
 
     pub fn finish(self) -> io::Result<W> {
@@ -264,12 +207,16 @@ impl<R: Read> DecryptReader<R> {
     /// is [`CryptoError::Decrypt`]: a caller that needs to tell them apart
     /// watches its own reader.
     ///
-    /// The file's own header picks the key among `identities`, so a store
-    /// holding both kinds passes both and needs no trusted record of which
-    /// file is which.
+    /// The file's own header picks the key among `identities`.
     pub fn new(identities: &[&Identity], input: R) -> Result<Self, CryptoError> {
         age::Decryptor::new(input)
-            .and_then(|d| d.decrypt(identities.iter().map(|id| id.as_age())))
+            .and_then(|d| {
+                d.decrypt(
+                    identities
+                        .iter()
+                        .map(|id| id.0.as_ref() as &dyn age::Identity),
+                )
+            })
             .map(Self)
             .map_err(|_| CryptoError::Decrypt)
     }

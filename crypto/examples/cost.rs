@@ -1,4 +1,4 @@
-//! Size and speed of the two recipient kinds: `cargo run --release --example cost`.
+//! Size and speed of each recipient kind: `cargo run --release --example cost`.
 use std::hint::black_box;
 use std::time::Instant;
 
