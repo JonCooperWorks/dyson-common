@@ -200,7 +200,10 @@ impl<W: Write> Write for EncryptWriter<W> {
 
 /// Streaming decryption. Each chunk is authenticated before it is returned,
 /// but the file is complete only once a read returns `Ok(0)`.
-pub struct DecryptReader<R: Read>(age::stream::StreamReader<R>);
+///
+/// The input is read through a buffer: age parses its header a byte at a
+/// time, which on an unbuffered reader cost most of a small file's decrypt.
+pub struct DecryptReader<R: Read>(age::stream::StreamReader<io::BufReader<R>>);
 
 impl<R: Read> DecryptReader<R> {
     /// Reads the header. Any failure, including an I/O error of `input`,
@@ -209,7 +212,7 @@ impl<R: Read> DecryptReader<R> {
     ///
     /// The file's own header picks the key among `identities`.
     pub fn new(identities: &[&Identity], input: R) -> Result<Self, CryptoError> {
-        age::Decryptor::new(input)
+        age::Decryptor::new_buffered(io::BufReader::new(input))
             .and_then(|d| {
                 d.decrypt(
                     identities
@@ -276,4 +279,30 @@ fn read_all<R: Read>(identity: &Identity, input: R) -> Result<Zeroizing<Vec<u8>>
 
 fn encrypt_error(error: io::Error) -> CryptoError {
     CryptoError::Encrypt(error.to_string())
+}
+
+#[cfg(test)]
+mod buffered_open_tests {
+    use super::*;
+
+    /// Not a benchmark gate: prints what one small open costs.
+    #[test]
+    fn a_small_file_opens_in_both_forms() {
+        let identity = Identity::generate(RecipientKind::MlKem768X25519);
+        let recipient = identity.recipient();
+        let binary = seal(&recipient, b"small").unwrap();
+        let armored = seal_armored(&recipient, b"small").unwrap();
+        let started = std::time::Instant::now();
+        for _ in 0..200 {
+            assert_eq!(&open(&identity, &binary).unwrap()[..], b"small");
+            assert_eq!(
+                &open_armored(&identity, armored.as_bytes()).unwrap()[..],
+                b"small"
+            );
+        }
+        eprintln!("400 opens: {:?}", started.elapsed());
+        // Armored input is still accepted in binary form, and bad input refused.
+        assert_eq!(&open_armored(&identity, &binary).unwrap()[..], b"small");
+        assert!(open(&identity, &binary[..binary.len() - 1]).is_err());
+    }
 }
