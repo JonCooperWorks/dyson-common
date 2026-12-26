@@ -50,7 +50,7 @@ pub fn first_paint_theme_script(storage_key: &str) -> String {
         r#"<script>
 try {{
   var c = (document.cookie.match(/(?:^|;\s*){cookie}=([^;]*)/) || [])[1];
-  var m = c ? decodeURIComponent(c) : localStorage.getItem('{storage_key}');
+  var m = (c === 'system' || c === 'light' || c === 'dark') ? c : localStorage.getItem('{storage_key}');
   if (m === 'light' || m === 'dark') document.documentElement.setAttribute('data-theme', m);
   else if (m === 'system') document.documentElement.removeAttribute('data-theme');
 }} catch (e) {{}}
@@ -90,5 +90,6 @@ mod tests {
         assert!(script.contains("dyson-theme"));
         assert!(script.contains("localStorage.getItem('swarm-theme')"));
         assert!(script.contains("data-theme"));
+        assert!(!script.contains("decodeURIComponent"));
     }
 }

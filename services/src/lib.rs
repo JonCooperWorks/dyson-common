@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+pub mod image;
 pub mod kubernetes;
+pub use image::{ParsedImageRef, canonicalize_registry_server, parse_oci_image_ref};
 pub use kubernetes::{Cluster, Objects, Placement, objects};
 
 pub const MANAGED: &str = "app.kubernetes.io/managed-by";
@@ -244,10 +246,11 @@ impl Workload {
             "the name must be up to 40 lowercase letters, digits and dashes"
         );
         let image = self.image.trim();
-        anyhow::ensure!(
-            !image.is_empty() && image.len() <= 256 && !image.chars().any(char::is_whitespace),
-            "the image must be a reference like nginx:1.27 or ghcr.io/acme/app:latest"
-        );
+        parse_oci_image_ref(image).map_err(|reason| {
+            anyhow::anyhow!(
+                "invalid image reference ({reason}); expected a reference like nginx:1.27 or ghcr.io/acme/app:latest"
+            )
+        })?;
         anyhow::ensure!(self.port > 0, "the port must be between 1 and 65535");
         let spec = &self.spec;
         anyhow::ensure!(spec.env.len() <= MAX_ENV, "at most {MAX_ENV} variables");
@@ -505,6 +508,42 @@ mod tests {
             2
         ];
         assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn validation_enforces_strict_oci_image_references() {
+        let base = workload();
+        for good in [
+            "nginx:1.27",
+            "nginx",
+            "myorg/myapp:v1",
+            "ghcr.io/acme/app:latest",
+            "registry.acme.example:5000/team/app:1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        ] {
+            let mut work = base.clone();
+            work.image = good.into();
+            assert!(work.validate().is_ok(), "expected {good:?} to pass");
+        }
+        for bad in [
+            "",
+            "10.42.0.57:8080/probe:1",
+            "127.0.0.1:5000/probe:1",
+            "127.1/probe:1",
+            "0177.0.0.1/probe:1",
+            "[::1]:5000/probe:1",
+            "localhost:5000/probe:1",
+            "vmsingle:8428/probe:1",
+            "vmsingle.dyson-metrics.svc:8428/probe:1",
+            "vmsingle.dyson-metrics.svc.cluster.local/probe:1",
+            "metadata.google.internal/probe:1",
+            "https://ghcr.io/acme/app:1",
+            "ghcr.io/acme/../evil:1",
+            "ghcr.io/acme/app?query=1",
+        ] {
+            let mut work = base.clone();
+            work.image = bad.into();
+            assert!(work.validate().is_err(), "expected {bad:?} to be rejected");
+        }
     }
 
     #[test]

@@ -1324,9 +1324,13 @@ function createThemeController({ storageKey, stripInstanceLabel = false }) {
     return host;
   }
   function readCookie() {
-    const m = document.cookie.match(/(?:^|;\s*)dyson-theme=([^;]*)/);
-    const v = m && decodeURIComponent(m[1]);
-    return MODES.includes(v) ? v : null;
+    try {
+      const m = document.cookie.match(/(?:^|;\s*)dyson-theme=([^;]*)/);
+      const v = m ? m[1] : null;
+      return MODES.includes(v) ? v : null;
+    } catch {
+      return null;
+    }
   }
   function writeCookie(mode) {
     const dom = cookieDomain();
