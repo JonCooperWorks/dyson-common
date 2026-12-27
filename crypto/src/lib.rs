@@ -8,6 +8,7 @@
 //! There is one kind today. Classical X25519 keys and files are refused: the
 //! last release that reads them is v0.1.20.
 
+mod header_limit;
 mod length;
 
 use std::fmt;
@@ -18,6 +19,8 @@ use age::secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
+use header_limit::HeaderLimited;
+pub use header_limit::MAX_HEADER_LEN;
 pub use length::{
     MAX_GREASE_LEN, STREAM_CHUNK_SIZE, STREAM_NONCE_LEN, STREAM_TAG_LEN, stream_payload_len,
 };
@@ -203,7 +206,10 @@ impl<W: Write> Write for EncryptWriter<W> {
 ///
 /// The input is read through a buffer: age parses its header a byte at a
 /// time, which on an unbuffered reader cost most of a small file's decrypt.
-pub struct DecryptReader<R: Read>(age::stream::StreamReader<io::BufReader<R>>);
+///
+/// The header is not authenticated until it has been read whole, so its size
+/// is limited to [`MAX_HEADER_LEN`]; the payload has no limit here.
+pub struct DecryptReader<R: Read>(age::stream::StreamReader<HeaderLimited<R>>);
 
 impl<R: Read> DecryptReader<R> {
     /// Reads the header. Any failure, including an I/O error of `input`,
@@ -212,8 +218,10 @@ impl<R: Read> DecryptReader<R> {
     ///
     /// The file's own header picks the key among `identities`.
     pub fn new(identities: &[&Identity], input: R) -> Result<Self, CryptoError> {
-        age::Decryptor::new_buffered(io::BufReader::new(input))
+        let (input, header_limit) = HeaderLimited::new(input);
+        age::Decryptor::new_buffered(input)
             .and_then(|d| {
+                header_limit.lift();
                 d.decrypt(
                     identities
                         .iter()

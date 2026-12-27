@@ -464,12 +464,15 @@ impl Cluster {
     }
 
     /// A pod's log as it is written, from the last `tail` lines.
+    ///
+    /// A line over 16 KiB arrives as several items, so a container that never
+    /// writes a newline cannot make the reader hold its whole output. Only
+    /// the first of them carries the timestamp.
     pub async fn follow_log(
         &self,
         pod: &str,
         tail: i64,
     ) -> anyhow::Result<impl futures::Stream<Item = std::io::Result<String>> + use<>> {
-        use futures::AsyncBufReadExt as _;
         use k8s_openapi::api::core::v1::Pod;
         let params = kube::api::LogParams {
             follow: true,
@@ -478,7 +481,7 @@ impl Cluster {
             ..Default::default()
         };
         let reader = self.api::<Pod>().log_stream(pod, &params).await?;
-        Ok(reader.lines())
+        Ok(crate::log_lines::LogLines::new(reader))
     }
 }
 

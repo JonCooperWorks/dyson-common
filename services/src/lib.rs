@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 
 pub mod image;
 pub mod kubernetes;
+mod log_lines;
 pub use image::{ParsedImageRef, canonicalize_registry_server, parse_oci_image_ref};
 pub use kubernetes::{Cluster, Objects, Placement, objects};
 

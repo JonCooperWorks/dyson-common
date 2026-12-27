@@ -118,6 +118,13 @@ async fn log() -> &'static str {
     "2026-11-01T10:00:01Z listening on :8080\n2026-11-01T10:00:02Z GET / 200\n"
 }
 
+/// A container that writes forever and never ends its line.
+async fn endless_log() -> axum::body::Body {
+    axum::body::Body::from_stream(futures::stream::repeat_with(|| {
+        Ok::<_, std::io::Error>("A".repeat(64 * 1024))
+    }))
+}
+
 async fn kubernetes() -> (String, Shared) {
     let fake = Shared::default();
     let objects = |prefix: &str| {
@@ -131,6 +138,10 @@ async fn kubernetes() -> (String, Shared) {
     let app = Router::new()
         .route("/api/v1/namespaces/isolated/pods", get(pods))
         .route("/api/v1/namespaces/isolated/pods/{name}/log", get(log))
+        .route(
+            "/api/v1/namespaces/isolated/pods/endless/log",
+            get(endless_log),
+        )
         .merge(objects("/api/v1/namespaces/isolated"))
         .merge(objects("/apis/apps/v1/namespaces/isolated"))
         .merge(objects("/apis/networking.k8s.io/v1/namespaces/isolated"))
@@ -224,4 +235,20 @@ async fn lifecycle_and_logs_use_the_supplied_namespace_and_manager() {
     cluster.remove("svc-example").await.unwrap();
     assert!(cluster.managed().await.unwrap().is_empty());
     assert!(fake.lock().unwrap().objects.is_empty());
+}
+
+#[tokio::test]
+async fn a_log_without_newlines_arrives_in_bounded_pieces() {
+    let (base, _) = kubernetes().await;
+    let cluster = Cluster::at(&base, "isolated", "test-runner").unwrap();
+    // Callers poll the stream without pinning it.
+    let mut lines = cluster.follow_log("endless", 200).await.unwrap();
+    for _ in 0..8 {
+        let piece = tokio::time::timeout(std::time::Duration::from_secs(10), lines.next())
+            .await
+            .expect("a piece arrives although the line never ends")
+            .unwrap()
+            .unwrap();
+        assert_eq!(piece.len(), 16 * 1024);
+    }
 }
